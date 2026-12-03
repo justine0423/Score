@@ -400,6 +400,91 @@
             from { opacity: 1; }
             to { opacity: 0; }
         }
+
+        /* 遊戲倒數計時器 */
+        .timer-card {
+            background: linear-gradient(135deg, #8e44ad 0%, #9b59b6 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 15px;
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(155, 89, 182, 0.4);
+        }
+
+        .timer-card.paused {
+            background: linear-gradient(135deg, #7f8c8d 0%, #95a5a6 100%);
+        }
+
+        .timer-card.done {
+            background: linear-gradient(135deg, #c0392b 0%, #e74c3c 100%);
+            animation: pulseWarning 1s infinite;
+        }
+
+        .timer-label {
+            font-size: 16px;
+            opacity: 0.9;
+        }
+
+        .timer-display {
+            font-size: 56px;
+            font-weight: bold;
+            font-family: monospace;
+            line-height: 1.2;
+            margin: 5px 0 10px;
+        }
+
+        .timer-progress {
+            height: 8px;
+            background: rgba(255,255,255,0.3);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+
+        .timer-progress > div {
+            height: 100%;
+            width: 100%;
+            background: white;
+            transition: width 0.5s linear;
+        }
+
+        .timer-actions {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .timer-actions button {
+            background: rgba(255,255,255,0.2);
+            border: 2px solid white;
+            font-weight: bold;
+        }
+
+        /* 歷史紀錄備註 */
+        .history-note {
+            display: block;
+            color: #777;
+            font-size: 13px;
+            font-weight: normal;
+            margin-top: 3px;
+        }
+
+        .note-edit-btn {
+            background: none;
+            border: none;
+            padding: 4px 8px;
+            font-size: 14px;
+            cursor: pointer;
+            opacity: 0.5;
+        }
+
+        .note-edit-btn:hover { opacity: 1; }
+
+        .pw-input {
+            width: 100%;
+            box-sizing: border-box;
+        }
     </style>
 </head>
 <body>
@@ -437,6 +522,24 @@
     </div>
 </div>
 
+<!-- 密碼輸入 Modal -->
+<div id="pwModal" class="modal-overlay">
+    <div class="modal-content" style="max-width: 380px;">
+        <div class="modal-header">
+            <h2 id="pwTitle">🔒 請輸入密碼</h2>
+            <button class="modal-close" onclick="pwCancel()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p id="pwMessage" style="margin-top: 0;"></p>
+            <input type="password" id="pwInput" class="pw-input" autocomplete="off">
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px;">
+                <button class="secondary" onclick="pwCancel()">取消</button>
+                <button onclick="pwConfirm()">確定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="container">
     <header>
         <h1>☁️ 每日行為計分系統</h1>
@@ -445,14 +548,15 @@
     <!-- 禁玩紅底警告條 -->
     <div id="banBanner" class="ban-banner" style="display: none;">
         ⛔ 目前為禁止遊戲時間！<br>
-        解禁時間：<span id="banUntilDate"></span>
+        解禁時間：<span id="banUntilDate"></span>（剩餘 <span id="banRemaining"></span>）
     </div>
 
     <div class="user-management">
         <div class="user-select-group">
             <label for="userSelect"><strong>目前用戶：</strong></label>
             <select id="userSelect" onchange="switchUser()"></select>
-            <button class="danger" onclick="deleteUser()">刪除此用戶</button>
+            <button class="danger" onclick="deleteUser()">🔒 刪除此用戶</button>
+            <button class="secondary" onclick="changePassword()">🔑 設定/變更密碼</button>
         </div>
         <div style="flex-grow: 1; text-align: right;">
             <input type="text" id="newUserName" placeholder="新用戶姓名">
@@ -475,7 +579,8 @@
 
     <div class="custom-score-zone">
         <strong>🔧 自訂增減：</strong>
-        <input type="number" id="customScoreInput" placeholder="輸入分數">
+        <input type="number" id="customScoreInput" placeholder="輸入分數" style="width: 120px;">
+        <input type="text" id="customNoteInput" placeholder="備註說明（選填，例如：主動幫忙洗碗）" maxlength="100" style="flex: 1; min-width: 200px;">
         <button onclick="adjustCustomScore(1)">加分</button>
         <button class="danger" onclick="adjustCustomScore(-1)">減分</button>
     </div>
@@ -483,16 +588,31 @@
     <!-- 遊戲時間兌換區 -->
     <div class="custom-score-zone game-zone">
         <strong>🎮 兌換遊戲：</strong>
-        <input type="number" id="gameTimeInput" placeholder="輸入分鐘數" style="width: 120px;">
-        <button class="game-btn" onclick="redeemGameTime()">兌換並扣分</button>
+        <input type="number" id="gameTimeInput" placeholder="輸入分鐘數" min="1" style="width: 120px;">
+        <button class="game-btn" onclick="redeemGameTime()">兌換並開始計時</button>
+    </div>
+
+    <!-- 遊戲倒數計時器 -->
+    <div id="timerCard" class="timer-card" style="display: none;">
+        <div class="timer-label" id="timerLabel">🎮 遊戲時間倒數中</div>
+        <div class="timer-display" id="timerDisplay">00:00</div>
+        <div class="timer-progress"><div id="timerBar"></div></div>
+        <div class="timer-actions">
+            <button id="timerPauseBtn" onclick="toggleTimerPause()">⏸ 暫停</button>
+            <button id="timerCancelBtn" onclick="cancelTimer()">✖ 取消</button>
+        </div>
     </div>
 
     <!-- 禁玩設定區 -->
     <div class="custom-score-zone ban-zone">
         <strong>🚫 禁玩設定：</strong>
-        <input type="number" id="banDaysInput" placeholder="輸入天數" style="width: 100px;">
-        <button class="danger" onclick="adjustBanDays(1)">增加天數</button>
-        <button class="warning" onclick="adjustBanDays(-1)">減少天數</button>
+        <input type="number" id="banDaysInput" placeholder="輸入數量" min="1" style="width: 100px;">
+        <select id="banUnitSelect">
+            <option value="day">天</option>
+            <option value="hour">小時</option>
+        </select>
+        <button class="danger" onclick="adjustBan(1)">增加禁玩</button>
+        <button class="warning" onclick="adjustBan(-1)">減少禁玩</button>
         <button class="secondary" onclick="clearBan()">解除禁令</button>
     </div>
 
@@ -509,7 +629,7 @@
 
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, increment, addDoc, query, where, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, doc, setDoc, getDoc, deleteDoc, deleteField, onSnapshot, updateDoc, increment, addDoc, query, where, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
         apiKey: "AIzaSyBof0JQRkQjDlQEgFVREzemBSV9wamcaRw",
@@ -525,8 +645,9 @@
     const db = getFirestore(app);
     const usersCollection = collection(db, "score_users");
     const logsCollection = collection(db, "score_logs");
+    const settingsDoc = doc(db, "score_settings", "admin");
 
-    let usersData = {}; 
+    let usersData = {};
     let currentUser = "";
     let unsubscribeHistory = null;
 
@@ -611,13 +732,42 @@
         return `${dateObj.getFullYear()}-${String(dateObj.getMonth()+1).padStart(2,'0')}-${String(dateObj.getDate()).padStart(2,'0')}`;
     }
 
+    function escapeHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function formatDuration(ms) {
+        const totalMin = Math.max(0, Math.ceil(ms / 60000));
+        const d = Math.floor(totalMin / 1440);
+        const h = Math.floor((totalMin % 1440) / 60);
+        const m = totalMin % 60;
+        const parts = [];
+        if (d) parts.push(`${d} 天`);
+        if (h) parts.push(`${h} 小時`);
+        if (m || parts.length === 0) parts.push(`${m} 分鐘`);
+        return parts.join(' ');
+    }
+
+    function parseTimer(t) {
+        if (!t || !t.status) return null;
+        return {
+            id: t.id || '',
+            status: t.status,
+            endAt: t.endAt ? t.endAt.toDate() : null,
+            remainingMs: t.remainingMs || 0,
+            totalMs: t.totalMs || 0,
+            doneAt: t.doneAt ? t.doneAt.toDate() : null
+        };
+    }
+
     onSnapshot(usersCollection, (snapshot) => {
         usersData = {};
         snapshot.forEach((doc) => {
             const data = doc.data();
             usersData[doc.id] = {
                 score: data.score || 0,
-                banUntil: data.banUntil ? data.banUntil.toDate() : null
+                banUntil: data.banUntil ? data.banUntil.toDate() : null,
+                gameTimer: parseTimer(data.gameTimer)
             };
         });
         
@@ -668,11 +818,15 @@
                     scoreHtml = `<span class="score-badge ${scoreBadgeClass}">${scoreSign}分</span>`;
                 }
 
+                const noteHtml = data.note ? `<span class="history-note">📝 ${escapeHtml(data.note)}</span>` : '';
+
                 li.innerHTML = `
                     <span class="history-time">${timeStr}</span>
-                    <span class="history-content">${data.itemName}</span>
+                    <span class="history-content">${escapeHtml(data.itemName)}${noteHtml}</span>
                     ${scoreHtml}
+                    <button class="note-edit-btn" title="編輯備註">✏️</button>
                 `;
+                li.querySelector('.note-edit-btn').onclick = () => editNote(doc.id, data.note || '');
                 listElement.appendChild(li);
             });
         });
@@ -683,7 +837,7 @@
         const toast = document.createElement('div');
         toast.className = 'toast';
         const icon = type === 'success' ? '✅' : (type === 'danger' ? '⛔' : 'ℹ️');
-        toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+        toast.innerHTML = `<span>${icon}</span> <span>${escapeHtml(message)}</span>`;
         container.appendChild(toast);
         setTimeout(() => toast.remove(), 3000);
     }
@@ -728,20 +882,24 @@
         if (currentUser && usersData.hasOwnProperty(currentUser)) {
             document.getElementById('displayName').innerText = `👤 ${currentUser}`;
             document.getElementById('totalScore').innerText = usersData[currentUser].score;
-
-            const banDate = usersData[currentUser].banUntil;
-            const banner = document.getElementById('banBanner');
-            
-            if (banDate && banDate > new Date()) {
-                banner.style.display = 'block';
-                document.getElementById('banUntilDate').innerText = formatDateTime(banDate);
-            } else {
-                banner.style.display = 'none';
-            }
         } else {
             document.getElementById('displayName').innerText = "請先新增用戶";
             document.getElementById('totalScore').innerText = 0;
-            document.getElementById('banBanner').style.display = 'none';
+        }
+        updateBanner();
+        renderTimer();
+    }
+
+    function updateBanner() {
+        const banner = document.getElementById('banBanner');
+        const banDate = currentUser && usersData[currentUser] ? usersData[currentUser].banUntil : null;
+        const now = new Date();
+        if (banDate && banDate > now) {
+            banner.style.display = 'block';
+            document.getElementById('banUntilDate').innerText = formatDateTime(banDate);
+            document.getElementById('banRemaining').innerText = formatDuration(banDate - now);
+        } else {
+            banner.style.display = 'none';
         }
     }
 
@@ -763,14 +921,102 @@
         showToast(`已成功建立用戶：${name}`);
     }
 
+    // ========== 密碼保護（僅用於刪除用戶） ==========
+    let pwResolve = null;
+
+    function askPassword(title, message) {
+        return new Promise(resolve => {
+            pwResolve = resolve;
+            document.getElementById('pwTitle').innerText = title;
+            document.getElementById('pwMessage').innerText = message;
+            const input = document.getElementById('pwInput');
+            input.value = '';
+            document.getElementById('pwModal').style.display = 'flex';
+            setTimeout(() => input.focus(), 50);
+        });
+    }
+
+    function closePwModal(value) {
+        document.getElementById('pwModal').style.display = 'none';
+        document.getElementById('pwInput').value = '';
+        if (pwResolve) { const r = pwResolve; pwResolve = null; r(value); }
+    }
+
+    window.pwConfirm = () => closePwModal(document.getElementById('pwInput').value);
+    window.pwCancel = () => closePwModal(null);
+    document.getElementById('pwInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') pwConfirm();
+        if (e.key === 'Escape') pwCancel();
+    });
+
+    async function hashPassword(pw) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('score-app:' + pw));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function getPasswordHash() {
+        const snap = await getDoc(settingsDoc);
+        return snap.exists() ? (snap.data().passwordHash || null) : null;
+    }
+
+    async function setNewPassword() {
+        const pw1 = await askPassword('🔑 設定新密碼', '請輸入新的管理密碼（至少 4 個字元）：');
+        if (pw1 === null) return false;
+        if (pw1.length < 4) { alert('密碼至少需要 4 個字元！'); return false; }
+        const pw2 = await askPassword('🔑 確認新密碼', '請再輸入一次新密碼：');
+        if (pw2 === null) return false;
+        if (pw1 !== pw2) { alert('兩次輸入的密碼不一致！'); return false; }
+        await setDoc(settingsDoc, { passwordHash: await hashPassword(pw1) }, { merge: true });
+        showToast('管理密碼已設定完成');
+        return true;
+    }
+
+    window.changePassword = async function() {
+        try {
+            const hash = await getPasswordHash();
+            if (hash) {
+                const oldPw = await askPassword('🔒 驗證舊密碼', '請先輸入目前的管理密碼：');
+                if (oldPw === null) return;
+                if (await hashPassword(oldPw) !== hash) return alert('❌ 密碼錯誤！');
+            }
+            await setNewPassword();
+        } catch (error) {
+            console.error(error);
+            alert('密碼設定失敗，請確認 Firestore 規則允許讀寫 score_settings 集合。');
+        }
+    }
+
     window.deleteUser = async function() {
         if (!currentUser) return;
-        if (confirm(`確定要刪除雲端用戶【${currentUser}】嗎？`)) {
-            const oldUser = currentUser;
-            await deleteDoc(doc(db, "score_users", currentUser));
-            currentUser = "";
-            showToast(`已刪除用戶：${oldUser}`, 'info');
+        const target = currentUser;
+        try {
+            let hash = await getPasswordHash();
+            if (!hash) {
+                alert('尚未設定管理密碼，請先設定一組密碼，之後刪除用戶時都需要輸入。');
+                if (!(await setNewPassword())) return;
+                hash = await getPasswordHash();
+            }
+            const pw = await askPassword('🔒 刪除用戶需要密碼', `請輸入管理密碼以刪除【${target}】：`);
+            if (pw === null) return;
+            if (await hashPassword(pw) !== hash) return alert('❌ 密碼錯誤，無法刪除用戶！');
+        } catch (error) {
+            console.error(error);
+            return alert('無法驗證密碼，請確認 Firestore 規則允許讀寫 score_settings 集合。');
         }
+
+        if (confirm(`確定要刪除雲端用戶【${target}】嗎？`)) {
+            await deleteDoc(doc(db, "score_users", target));
+            if (currentUser === target) currentUser = "";
+            showToast(`已刪除用戶：${target}`, 'info');
+        }
+    }
+
+    // ========== 編輯紀錄備註 ==========
+    async function editNote(logId, currentNote) {
+        const newNote = prompt('編輯備註（留空即清除備註）：', currentNote);
+        if (newNote === null) return;
+        await updateDoc(doc(db, "score_logs", logId), { note: newNote.trim() });
+        showToast('備註已更新');
     }
 
     async function addScore(points, displayNameText) {
@@ -796,25 +1042,29 @@
         const value = parseInt(input.value, 10);
         if (isNaN(value)) return alert('請輸入有效的數字！');
         
+        const noteInput = document.getElementById('customNoteInput');
+        const note = noteInput.value.trim();
         const finalPoints = value * modifier;
         const displayNameText = `🔧 自訂調整`;
 
         const userDoc = doc(db, "score_users", currentUser);
         await updateDoc(userDoc, { score: increment(finalPoints) });
-        
+
         await addDoc(logsCollection, {
             username: currentUser,
             itemName: displayNameText,
+            note: note,
             points: finalPoints,
             timestamp: new Date()
         });
 
         const sign = finalPoints >= 0 ? `+${finalPoints}` : `${finalPoints}`;
-        showToast(`【${currentUser}】${displayNameText} (${sign}分)`);
+        showToast(`【${currentUser}】${displayNameText}${note ? '：' + note : ''} (${sign}分)`);
         input.value = '';
+        noteInput.value = '';
     }
 
-    // ========== 兌換遊戲時間 ==========
+    // ========== 兌換遊戲時間 + 倒數計時器 ==========
     window.redeemGameTime = async function() {
         if (!currentUser) return alert('請先選擇用戶！');
         const input = document.getElementById('gameTimeInput');
@@ -828,10 +1078,27 @@
         }
 
         const pointsToDeduct = -Math.abs(minutes);
-        const displayNameText = `🎮 兌換遊戲時間 ${minutes} 分鐘`;
+        const addMs = minutes * 60000;
+        const now = Date.now();
+        const t = currentData.gameTimer;
+        let newTimer;
+        let displayNameText;
+
+        if (t && t.status === 'running' && t.endAt && t.endAt.getTime() > now) {
+            // 計時中 → 延長
+            newTimer = { ...t, endAt: new Date(t.endAt.getTime() + addMs), totalMs: t.totalMs + addMs };
+            displayNameText = `🎮 追加遊戲時間 ${minutes} 分鐘`;
+        } else if (t && t.status === 'paused') {
+            // 暫停中 → 加到剩餘時間
+            newTimer = { ...t, remainingMs: t.remainingMs + addMs, totalMs: t.totalMs + addMs };
+            displayNameText = `🎮 追加遊戲時間 ${minutes} 分鐘`;
+        } else {
+            newTimer = { id: String(now), status: 'running', endAt: new Date(now + addMs), remainingMs: addMs, totalMs: addMs, doneAt: null };
+            displayNameText = `🎮 兌換遊戲時間 ${minutes} 分鐘`;
+        }
 
         const userDoc = doc(db, "score_users", currentUser);
-        await updateDoc(userDoc, { score: increment(pointsToDeduct) });
+        await updateDoc(userDoc, { score: increment(pointsToDeduct), gameTimer: newTimer });
         
         await addDoc(logsCollection, {
             username: currentUser,
@@ -840,42 +1107,208 @@
             timestamp: new Date()
         });
 
-        showToast(`【${currentUser}】${displayNameText} (${pointsToDeduct}分)`, 'info');
+        unlockAudio();
+        showToast(`【${currentUser}】${displayNameText} (${pointsToDeduct}分)，開始倒數！`, 'info');
         input.value = '';
     }
 
-    // ========== 禁玩天數增減 ==========
-    window.adjustBanDays = async function(modifier) {
+    function getTimerRemaining(t) {
+        if (!t) return 0;
+        if (t.status === 'running') return Math.max(0, (t.endAt ? t.endAt.getTime() : 0) - Date.now());
+        if (t.status === 'paused') return t.remainingMs;
+        return 0;
+    }
+
+    function formatClock(ms) {
+        const totalSec = Math.ceil(ms / 1000);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        const mmss = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        return h > 0 ? `${h}:${mmss}` : mmss;
+    }
+
+    // 提示音
+    let audioCtx = null;
+    function unlockAudio() {
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) { /* 不支援音效 */ }
+    }
+    function playAlarm() {
+        try {
+            unlockAudio();
+            if (!audioCtx) return;
+            for (let i = 0; i < 6; i++) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.frequency.value = i % 2 ? 660 : 880;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const start = audioCtx.currentTime + i * 0.35;
+                gain.gain.setValueAtTime(0.3, start);
+                gain.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
+                osc.start(start);
+                osc.stop(start + 0.3);
+            }
+        } catch (e) { /* 不支援音效 */ }
+    }
+    document.addEventListener('click', unlockAudio, { once: true });
+
+    const finishingTimers = new Set();
+    const alertedTimers = new Set();
+
+    async function finishTimer(user, t) {
+        const key = `${user}:${t.id}`;
+        if (finishingTimers.has(key)) return;
+        finishingTimers.add(key);
+        try {
+            await updateDoc(doc(db, "score_users", user), {
+                gameTimer: { ...t, status: 'done', remainingMs: 0, doneAt: new Date() }
+            });
+        } catch (e) {
+            console.error(e);
+            finishingTimers.delete(key);
+        }
+    }
+
+    function renderTimer() {
+        const card = document.getElementById('timerCard');
+        const t = currentUser && usersData[currentUser] ? usersData[currentUser].gameTimer : null;
+        if (!t) { card.style.display = 'none'; return; }
+
+        card.style.display = 'block';
+        const label = document.getElementById('timerLabel');
+        const display = document.getElementById('timerDisplay');
+        const bar = document.getElementById('timerBar');
+        const pauseBtn = document.getElementById('timerPauseBtn');
+        const cancelBtn = document.getElementById('timerCancelBtn');
+
+        let remaining = getTimerRemaining(t);
+        let status = t.status;
+        if (status === 'running' && remaining <= 0) {
+            finishTimer(currentUser, t);
+            status = 'done';
+        }
+
+        card.classList.toggle('paused', status === 'paused');
+        card.classList.toggle('done', status === 'done');
+
+        if (status === 'done') {
+            label.innerText = `🎮 【${currentUser}】的遊戲時間`;
+            display.innerText = '⏰ 時間到！';
+            bar.style.width = '0%';
+            pauseBtn.style.display = 'none';
+            cancelBtn.innerText = '✔ 知道了';
+            const key = `${currentUser}:${t.id}`;
+            const recentlyDone = !t.doneAt || (Date.now() - t.doneAt.getTime() < 60000);
+            if (!alertedTimers.has(key)) {
+                alertedTimers.add(key);
+                if (recentlyDone) {
+                    playAlarm();
+                    showToast(`【${currentUser}】遊戲時間到了！`, 'danger');
+                }
+            }
+            return;
+        }
+
+        label.innerText = status === 'paused' ? `⏸ 【${currentUser}】遊戲時間已暫停` : `🎮 【${currentUser}】遊戲時間倒數中`;
+        display.innerText = formatClock(remaining);
+        bar.style.width = t.totalMs > 0 ? `${Math.min(100, remaining / t.totalMs * 100)}%` : '0%';
+        pauseBtn.style.display = '';
+        pauseBtn.innerText = status === 'paused' ? '▶ 繼續' : '⏸ 暫停';
+        cancelBtn.innerText = '✖ 取消';
+    }
+
+    window.toggleTimerPause = async function() {
+        if (!currentUser) return;
+        const t = usersData[currentUser].gameTimer;
+        if (!t || t.status === 'done') return;
+        unlockAudio();
+        let newTimer;
+        if (t.status === 'running') {
+            newTimer = { ...t, status: 'paused', remainingMs: getTimerRemaining(t), endAt: null };
+            showToast(`【${currentUser}】遊戲計時已暫停`, 'info');
+        } else {
+            newTimer = { ...t, status: 'running', endAt: new Date(Date.now() + t.remainingMs) };
+            showToast(`【${currentUser}】遊戲計時繼續`, 'info');
+        }
+        await updateDoc(doc(db, "score_users", currentUser), { gameTimer: newTimer });
+    }
+
+    window.cancelTimer = async function() {
+        if (!currentUser) return;
+        const user = currentUser;
+        const t = usersData[user].gameTimer;
+        if (!t) return;
+        const userDoc = doc(db, "score_users", user);
+
+        if (t.status === 'done' || getTimerRemaining(t) <= 0) {
+            await updateDoc(userDoc, { gameTimer: deleteField() });
+            return;
+        }
+
+        if (!confirm(`確定要取消【${user}】的遊戲倒數嗎？`)) return;
+
+        const remainingMs = getTimerRemaining(t);
+        const refundMinutes = Math.floor(remainingMs / 60000);
+        let refund = false;
+        if (refundMinutes > 0) {
+            refund = confirm(`剩餘約 ${refundMinutes} 分鐘未使用。\n要退還 ${refundMinutes} 分給【${user}】嗎？\n（按「取消」則不退分）`);
+        }
+
+        if (refund) {
+            await updateDoc(userDoc, { gameTimer: deleteField(), score: increment(refundMinutes) });
+        } else {
+            await updateDoc(userDoc, { gameTimer: deleteField() });
+        }
+
+        await addDoc(logsCollection, {
+            username: user,
+            itemName: refund ? `🎮 取消遊戲計時，退還剩餘 ${refundMinutes} 分鐘` : `🎮 取消遊戲計時（剩餘 ${formatClock(remainingMs)}，未退分）`,
+            points: refund ? refundMinutes : 0,
+            timestamp: new Date()
+        });
+
+        showToast(refund ? `已取消計時並退還 ${refundMinutes} 分` : '已取消遊戲計時', 'info');
+    }
+
+    // 每 0.5 秒更新倒數與禁玩橫幅
+    setInterval(() => { renderTimer(); updateBanner(); }, 500);
+
+    // ========== 禁玩時間增減（天 / 小時） ==========
+    window.adjustBan = async function(modifier) {
         if (!currentUser) return alert('請先選擇用戶！');
         const input = document.getElementById('banDaysInput');
-        const days = parseInt(input.value, 10);
-        if (isNaN(days) || days <= 0) return alert('請輸入有效的天數！');
+        const amount = parseInt(input.value, 10);
+        if (isNaN(amount) || amount <= 0) return alert('請輸入有效的數量！');
+
+        const unit = document.getElementById('banUnitSelect').value;
+        const unitMs = unit === 'hour' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+        const unitLabel = unit === 'hour' ? '小時' : '天';
+        const deltaMs = amount * unitMs;
 
         const currentData = usersData[currentUser];
         const now = new Date();
+        const isBanned = currentData.banUntil && currentData.banUntil > now;
         let newBanDate;
         let logMessage = '';
 
         if (modifier > 0) {
-            // 增加天數
-            if (currentData.banUntil && currentData.banUntil > now) {
-                newBanDate = new Date(currentData.banUntil.getTime() + days * 24 * 60 * 60 * 1000);
-            } else {
-                newBanDate = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-            }
-            logMessage = `🚫 增加禁止遊戲 ${days} 天`;
+            const base = isBanned ? currentData.banUntil.getTime() : now.getTime();
+            newBanDate = new Date(base + deltaMs);
+            logMessage = `🚫 增加禁止遊戲 ${amount} ${unitLabel}`;
         } else {
-            // 減少天數
-            if (!currentData.banUntil || currentData.banUntil <= now) {
-                return alert('該用戶目前沒有被禁玩，無法減少天數喔！');
+            if (!isBanned) {
+                return alert('該用戶目前沒有被禁玩，無法減少喔！');
             }
-            newBanDate = new Date(currentData.banUntil.getTime() - days * 24 * 60 * 60 * 1000);
-            
-            // 防呆：如果減去天數後，解禁時間比「現在」還早，就等於直接解除禁令
-            if (newBanDate <= now) {
-                newBanDate = null;
-            }
-            logMessage = newBanDate === null ? `🟢 減少 ${days} 天 (禁令已提前結束)` : `📉 減少禁止遊戲 ${days} 天`;
+            newBanDate = new Date(currentData.banUntil.getTime() - deltaMs);
+            // 減少後若已早於現在，等於直接解除禁令
+            if (newBanDate <= now) newBanDate = null;
+            logMessage = newBanDate === null
+                ? `🟢 減少禁玩 ${amount} ${unitLabel} (禁令已提前結束)`
+                : `📉 減少禁止遊戲 ${amount} ${unitLabel}`;
         }
 
         const userDoc = doc(db, "score_users", currentUser);
@@ -889,9 +1322,11 @@
         });
 
         if (modifier > 0) {
-            showToast(`已對【${currentUser}】增加禁玩 ${days} 天`, 'danger');
+            showToast(`已對【${currentUser}】增加禁玩 ${amount} ${unitLabel}，剩餘 ${formatDuration(newBanDate - now)}`, 'danger');
         } else {
-            showToast(newBanDate === null ? `【${currentUser}】禁令已隨之解除！` : `已為【${currentUser}】減少禁玩 ${days} 天`, 'success');
+            showToast(newBanDate === null
+                ? `【${currentUser}】禁令已解除！`
+                : `已為【${currentUser}】減少禁玩 ${amount} ${unitLabel}，剩餘 ${formatDuration(newBanDate - now)}`, 'success');
         }
         
         input.value = '';
